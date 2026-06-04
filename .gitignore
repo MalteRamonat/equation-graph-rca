@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Results (large, generated — keep only reports committed if desired)
+results/
+
+# OMC intermediates
+*.xml
+*.mat
+*.csv
+*.fmu
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Testing / coverage
+.coverage
+htmlcov/
+.pytest_cache/
+
+# mypy cache
+.mypy_cache/

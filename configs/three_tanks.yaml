@@ -1,0 +1,105 @@
+# Configuration for the Three_Tanks Modelica model
+# ======================================================
+# Model: Three hydraulic tanks connected by pipes.
+# - tank1 starts full (level 8 m), tanks 2 & 3 start at 3 m.
+# - Fluid flows through pipes under gravity until equilibrium.
+# - Simulation runs 200 s; step size 0.5 s → 400 output points.
+#
+# Sensors: tank levels and pipe mass flow rates (observable, not perturbed).
+# Candidates: pipe geometry and friction parameters (diagnosable fault sources).
+
+model:
+  name: three_tanks
+  model_name: Three_Tanks
+  mo_file: Three_Tanks.mo          # relative to Simulation_Models/
+  sim_start_time: 0.0
+  sim_stop_time: 200.0
+  sim_step_size: 0.5
+  sim_tolerance: 1.0e-5
+
+  # Curated sensor list — observable outputs used in RCA.
+  # OMC output names verified from trajectory columns (pipe1.m_flow is an alias
+  # not present in the CSV; use port_a.m_flow which is the actual output variable).
+  sensors:
+    - tank1.level
+    - tank2.level
+    - tank3.level
+    - pipe1.port_a.m_flow
+    - pipe2.port_a.m_flow
+    - pipe3.port_a.m_flow
+
+  # Physical sensor precision (absolute σ, same units as sensor output).
+  # Used directly as noise σ — overrides trajectory-based MAD estimation.
+  # For pseudo-real / synthetic data this MUST be set explicitly because
+  # the noiseless simulation produces near-zero MAD.
+  # Values based on typical lab-scale instrumentation:
+  #   - Ultrasonic / pressure level sensors: ±5 mm = 0.005 m
+  #   - Turbine / Coriolis mass flow meters: ±10 g/s = 0.01 kg/s
+  sensor_noise:
+    tank1.level: 0.005
+    tank2.level: 0.005
+    tank3.level: 0.005
+    pipe1.port_a.m_flow: 0.01
+    pipe2.port_a.m_flow: 0.01
+    pipe3.port_a.m_flow: 0.01
+
+  # Candidate parameters for diagnosis.
+  # Empty → auto-discovered from the transitive influence table at run time.
+  candidates: []
+
+sensitivity:
+  perturbation_frac: 0.01      # δ = 1% of nominal parameter value
+  n_timepoints: 50             # sample 50 timepoints uniformly from trajectory
+  normalize: false             # store physical Jacobian (∂V/∂p); σ-scaling done in OMP
+  parallel_workers: 4          # parallel processes for per-parameter sims
+  screening_threshold: 1.0e-4  # drop params with max |S| below this
+
+prior:
+  class_factors:
+    geometry: 0.05             # ±5% — pipe geometry is a manufacturing constant
+    degradation: 0.30          # ±30% — friction/roughness can drift with wear
+    operating: 0.20            # ±20% — operating setpoints can shift
+
+phase:
+  min_phase_duration_s: 5.0    # merge events within 5 s window
+  pelt_penalty: 1.0            # ruptures PELT penalty (higher = fewer breakpoints)
+  transient_threshold_dx: 0.1  # normalised |dx/dt| above which w(t) drops sharply
+  control_signal_step_threshold: 0.05
+
+deviation:
+  quiet_dx_percentile: 0.5     # use bottom 50% by |dx/dt| for σ estimation
+  use_dtw: false               # skip DTW for this simple gravity-driven model
+  min_quiet_points: 10
+
+inversion:
+  explained_share_target: 0.95   # stop OMP at 95% explained
+  marginal_gain_threshold: 0.01  # stop if marginal gain < 1%
+  omp_max_iter: 10
+  ridge_alpha: 0.1
+  # Iterative re-linearization (quasi-Gauss-Newton) to counter first-order
+  # superposition error on multi-/large-fault cases. 0 = off (default).
+  # >0 costs one extra forward simulation per case per iteration.
+  refine_iterations: 1
+  refine_relinearize: false      # recompute active S columns each iter (full GN, pricier)
+
+identifiability:
+  collinearity_threshold: 0.99
+
+bootstrap:
+  n_bootstrap: 200
+  seed: 42
+  confidence_stable_threshold: 0.70
+  confidence_explained_threshold: 0.50
+  run_perturbation_bootstrap: false
+
+validation:
+  fault_counts: [1, 2, 5, 7]
+  n_cases_per_param: 3          # 3×18 = 54 per fault count → ~12 min total runtime
+  outside_candidate_fraction: 0.10
+  sigma_misspecification_factors: [1.0]  # skip misspecification sweep for first run
+  fault_size_sweep_fracs: [0.05, 0.10, 0.15, 0.25, 0.35, 0.50]
+  rng_seed: 137
+  inject_measurement_noise: true  # add absolute sensor noise (sensor_noise) to pseudo-real data
+  noise_seed: 251                 # per-case offset; must differ from rng_seed(137) & bootstrap seed(42)
+
+results_dir: results
